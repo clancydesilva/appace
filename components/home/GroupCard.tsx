@@ -54,13 +54,13 @@ export function GroupCard({ group, installedApps, onTopUp, onPress, isFocused, f
   ];
 
   return (
-    <TouchableOpacity
-      style={styles.card}
-      activeOpacity={onPress ? 0.85 : 1}
-      onPress={onPress}
-    >
-      {/* Card Header */}
-      <View style={styles.header}>
+    <View style={styles.card}>
+      {/* Card Header (tappable to edit settings) */}
+      <TouchableOpacity
+        style={styles.header}
+        activeOpacity={onPress ? 0.7 : 1}
+        onPress={onPress}
+      >
         <View style={styles.headerTitleContainer}>
           <Text style={styles.groupName} numberOfLines={1}>
             {group.name.toUpperCase()}
@@ -74,13 +74,17 @@ export function GroupCard({ group, installedApps, onTopUp, onPress, isFocused, f
             {group.budgetType === 'compounding' ? 'COMPOUNDING' : 'STANDARD'}
           </Text>
         </View>
-      </View>
+      </TouchableOpacity>
 
       {/* Main Timer Display */}
-      <View style={styles.timerContainer}>
+      <TouchableOpacity
+        style={styles.timerContainer}
+        activeOpacity={onPress ? 0.85 : 1}
+        onPress={onPress}
+      >
         <Text style={styles.timerDigits}>{balanceStr}</Text>
         <Text style={styles.timerLabel}>REMAINING BALANCE</Text>
-      </View>
+      </TouchableOpacity>
 
       {/* Accrual / Window Status */}
       <View style={styles.accrualSection}>
@@ -167,7 +171,7 @@ export function GroupCard({ group, installedApps, onTopUp, onPress, isFocused, f
             : 'FOCUS NOW'}
         </Text>
       </TouchableOpacity>
-    </TouchableOpacity>
+    </View>
   );
 }
 

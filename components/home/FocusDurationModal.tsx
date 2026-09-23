@@ -169,7 +169,6 @@ export function FocusDurationModal({ visible, onClose, onConfirm }: Props) {
   const handleConfirm = () => {
     if (isValid) {
       onConfirm(totalSeconds);
-      onClose();
     }
   };
 
@@ -178,6 +177,7 @@ export function FocusDurationModal({ visible, onClose, onConfirm }: Props) {
       visible={visible}
       transparent
       animationType="fade"
+      statusBarTranslucent
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>

@@ -130,30 +130,33 @@ export default function HomeScreen() {
   }, [store.appGroups]);
 
   const handleDurationConfirm = useCallback(async (totalSeconds: number) => {
+    const target = focusTarget;
+    setDurationModalVisible(false);
+    setFocusTarget(null);
     try {
-      if (focusTarget === 'all') {
+      if (target === 'all') {
         await store.startFocusAll(totalSeconds);
-      } else if (focusTarget !== null) {
-        await store.startFocus(focusTarget, totalSeconds);
+      } else if (target !== null) {
+        await store.startFocus(target, totalSeconds);
       }
     } catch (err) {
       console.warn('Failed to start focus:', err);
     }
-    setFocusTarget(null);
   }, [focusTarget, store]);
 
   const handleExitCountdownComplete = useCallback(async () => {
+    const target = exitTarget;
+    setExitCountdownVisible(false);
+    setExitTarget(null);
     try {
-      if (exitTarget === 'all') {
+      if (target === 'all') {
         await store.endFocusAll();
-      } else if (exitTarget !== null) {
-        await store.endFocus(exitTarget);
+      } else if (target !== null) {
+        await store.endFocus(target);
       }
     } catch (err) {
       console.warn('Failed to end focus:', err);
     }
-    setExitCountdownVisible(false);
-    setExitTarget(null);
   }, [exitTarget, store]);
 
   const handleExitCountdownCancel = useCallback(() => {
@@ -184,36 +187,6 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <AccessibilityDisclosureModal
-        visible={disclosureVisible}
-        onClose={() => setDisclosureVisible(false)}
-      />
-
-      <FocusDurationModal
-        visible={durationModalVisible}
-        onClose={() => {
-          setDurationModalVisible(false);
-          setFocusTarget(null);
-        }}
-        onConfirm={handleDurationConfirm}
-      />
-
-      <FocusExitCountdownModal
-        visible={exitCountdownVisible}
-        targetName={
-          exitTarget === 'all'
-            ? 'All App Groups'
-            : store.appGroups.find((g) => g.id === exitTarget)?.name || 'App Group'
-        }
-        focusEndTimeMs={
-          exitTarget === 'all'
-            ? Math.max(0, ...store.appGroups.map((g) => g.focusEndTimeMs))
-            : store.appGroups.find((g) => g.id === exitTarget)?.focusEndTimeMs || 0
-        }
-        onComplete={handleExitCountdownComplete}
-        onCancel={handleExitCountdownCancel}
-      />
-
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
@@ -299,6 +272,36 @@ export default function HomeScreen() {
           </View>
         )}
       </ScrollView>
+
+      <AccessibilityDisclosureModal
+        visible={disclosureVisible}
+        onClose={() => setDisclosureVisible(false)}
+      />
+
+      <FocusDurationModal
+        visible={durationModalVisible}
+        onClose={() => {
+          setDurationModalVisible(false);
+          setFocusTarget(null);
+        }}
+        onConfirm={handleDurationConfirm}
+      />
+
+      <FocusExitCountdownModal
+        visible={exitCountdownVisible}
+        targetName={
+          exitTarget === 'all'
+            ? 'All App Groups'
+            : store.appGroups.find((g) => g.id === exitTarget)?.name || 'App Group'
+        }
+        focusEndTimeMs={
+          exitTarget === 'all'
+            ? Math.max(0, ...store.appGroups.map((g) => g.focusEndTimeMs))
+            : store.appGroups.find((g) => g.id === exitTarget)?.focusEndTimeMs || 0
+        }
+        onComplete={handleExitCountdownComplete}
+        onCancel={handleExitCountdownCancel}
+      />
     </SafeAreaView>
   );
 }

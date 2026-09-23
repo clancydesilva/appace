@@ -166,6 +166,7 @@ export function FocusExitCountdownModal({
       visible={visible}
       transparent
       animationType="fade"
+      statusBarTranslucent
       onRequestClose={onCancel}
     >
       <View style={styles.overlay}>
