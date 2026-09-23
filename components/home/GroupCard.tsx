@@ -163,8 +163,8 @@ export function GroupCard({ group, installedApps, onTopUp, onPress, isFocused, f
           ]}
         >
           {isFocused
-            ? `⏹ END FOCUS · ${formatFocusRemaining(focusRemainingSeconds)}`
-            : '⏱ FOCUS NOW'}
+            ? `END FOCUS · ${formatFocusRemaining(focusRemainingSeconds)}`
+            : 'FOCUS NOW'}
         </Text>
       </TouchableOpacity>
     </TouchableOpacity>
@@ -341,8 +341,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   focusButtonActive: {
-    backgroundColor: '#E74C3C',
-    borderColor: '#C0392B',
+    backgroundColor: '#1C1C1C',
+    borderColor: '#E74C3C',
+    borderWidth: 1.5,
   },
   focusButtonText: {
     color: '#FFFFFF',
@@ -351,7 +352,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   focusButtonTextActive: {
-    color: '#FFFFFF',
+    color: '#E74C3C',
     fontWeight: '900',
   },
 });

@@ -205,6 +205,11 @@ export default function HomeScreen() {
             ? 'All App Groups'
             : store.appGroups.find((g) => g.id === exitTarget)?.name || 'App Group'
         }
+        focusEndTimeMs={
+          exitTarget === 'all'
+            ? Math.max(0, ...store.appGroups.map((g) => g.focusEndTimeMs))
+            : store.appGroups.find((g) => g.id === exitTarget)?.focusEndTimeMs || 0
+        }
         onComplete={handleExitCountdownComplete}
         onCancel={handleExitCountdownCancel}
       />
@@ -245,8 +250,8 @@ export default function HomeScreen() {
                 ]}
               >
                 {anyFocused
-                  ? `⏹ END ALL FOCUS${focusAllRemainingSeconds > 0 ? ` · ${formatCompact(focusAllRemainingSeconds)}` : ''}`
-                  : '⏱ FOCUS ALL'}
+                  ? `END ALL FOCUS${focusAllRemainingSeconds > 0 ? ` · ${formatCompact(focusAllRemainingSeconds)}` : ''}`
+                  : 'FOCUS ALL'}
               </Text>
             </TouchableOpacity>
           )}
@@ -351,8 +356,9 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   focusAllButtonActive: {
-    backgroundColor: '#E74C3C',
-    borderColor: '#C0392B',
+    backgroundColor: '#1C1C1C',
+    borderColor: '#E74C3C',
+    borderWidth: 1.5,
   },
   focusAllButtonText: {
     color: '#FFFFFF',
@@ -361,7 +367,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   focusAllButtonTextActive: {
-    color: '#FFFFFF',
+    color: '#E74C3C',
     fontWeight: '900',
   },
   addGroupButton: {

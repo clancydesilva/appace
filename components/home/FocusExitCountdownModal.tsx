@@ -18,7 +18,8 @@ const STROKE_WIDTH = 5;
 interface Props {
   visible: boolean;
   targetName?: string;
-  /** Called when the countdown finishes (user stayed 30s). */
+  focusEndTimeMs?: number;
+  /** Called when the countdown finishes (user stayed 30s) or if focus expires. */
   onComplete: () => void;
   /** Called when the user cancels or leaves the app during countdown. */
   onCancel: () => void;
@@ -27,6 +28,7 @@ interface Props {
 export function FocusExitCountdownModal({
   visible,
   targetName = 'App Group',
+  focusEndTimeMs,
   onComplete,
   onCancel,
 }: Props) {
@@ -37,6 +39,18 @@ export function FocusExitCountdownModal({
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const appStateRef = useRef(AppState.currentState);
+
+  // If focus session expires naturally while the modal is open, end immediately
+  useEffect(() => {
+    if (!visible) return;
+    if (focusEndTimeMs && focusEndTimeMs > 0 && Date.now() >= focusEndTimeMs) {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      onComplete();
+    }
+  }, [visible, focusEndTimeMs, onComplete]);
 
   // Reset to 'confirm' phase whenever modal becomes visible
   useEffect(() => {
@@ -63,6 +77,12 @@ export function FocusExitCountdownModal({
 
   // Start 30s countdown upon confirmation
   const handleStartCountdown = () => {
+    // If focus already expired by the time they hit confirm, finish immediately
+    if (focusEndTimeMs && focusEndTimeMs > 0 && Date.now() >= focusEndTimeMs) {
+      onComplete();
+      return;
+    }
+
     setPhase('counting');
     setSecondsLeft(COUNTDOWN_SECONDS);
     progressAnim.setValue(0);
@@ -97,6 +117,15 @@ export function FocusExitCountdownModal({
     timerRef.current = setInterval(() => {
       remaining -= 1;
       setSecondsLeft(remaining);
+
+      // Check if focus session naturally expired while waiting 30s
+      if (focusEndTimeMs && focusEndTimeMs > 0 && Date.now() >= focusEndTimeMs) {
+        if (timerRef.current) clearInterval(timerRef.current);
+        timerRef.current = null;
+        onComplete();
+        return;
+      }
+
       if (remaining <= 0) {
         if (timerRef.current) clearInterval(timerRef.current);
         timerRef.current = null;
@@ -146,7 +175,7 @@ export function FocusExitCountdownModal({
           /* ============================================================ */
           <View style={styles.card}>
             <View style={styles.warningBadge}>
-              <Text style={styles.warningBadgeText}>⚠️ UNLOCK CONFIRMATION</Text>
+              <Text style={styles.warningBadgeText}>UNLOCK CONFIRMATION</Text>
             </View>
 
             <Text style={styles.title}>
@@ -235,10 +264,10 @@ export function FocusExitCountdownModal({
               />
             </View>
 
-            {/* Friction Warning Banner */}
+            {/* Friction Warning Banner (dark bg, red border, red text) */}
             <View style={styles.warningNote}>
+              <Text style={styles.warningNoteHeader}>DO NOT LEAVE THE APP</Text>
               <Text style={styles.warningNoteText}>
-                ⚠️ DO NOT LEAVE THE APP{'\n'}
                 Leaving or switching apps will cancel the timer and keep focus active.
               </Text>
             </View>
@@ -279,7 +308,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   warningBadge: {
-    backgroundColor: 'rgba(231, 76, 60, 0.15)',
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: '#E74C3C',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 6,
@@ -349,9 +380,9 @@ const styles = StyleSheet.create({
   },
   dangerProceedButton: {
     width: '100%',
-    backgroundColor: '#1A1111',
-    borderWidth: 1,
-    borderColor: '#5A2020',
+    backgroundColor: '#141414',
+    borderWidth: 1.5,
+    borderColor: '#E74C3C',
     paddingVertical: 14,
     borderRadius: 10,
     alignItems: 'center',
@@ -423,24 +454,31 @@ const styles = StyleSheet.create({
   },
   linearBarFill: {
     height: '100%',
-    backgroundColor: '#E74C3C',
+    backgroundColor: '#FFFFFF',
     borderRadius: 2,
   },
   warningNote: {
-    backgroundColor: 'rgba(231, 76, 60, 0.1)',
+    backgroundColor: '#1A1A1A',
     borderRadius: 8,
-    padding: 10,
+    padding: 12,
     width: '100%',
     marginBottom: 18,
     borderWidth: 1,
-    borderColor: 'rgba(231, 76, 60, 0.25)',
+    borderColor: '#E74C3C',
+    alignItems: 'center',
+  },
+  warningNoteHeader: {
+    color: '#E74C3C',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginBottom: 4,
   },
   warningNoteText: {
-    color: '#E74C3C',
+    color: '#AAAAAA',
     fontSize: 11,
     lineHeight: 16,
     textAlign: 'center',
-    fontWeight: '600',
   },
   secondaryCancelButton: {
     paddingVertical: 10,

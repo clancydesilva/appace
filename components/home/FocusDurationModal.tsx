@@ -238,7 +238,7 @@ export function FocusDurationModal({ visible, onClose, onConfirm }: Props) {
                   !isValid && styles.confirmButtonTextDisabled,
                 ]}
               >
-                ⏱ START FOCUS
+                START FOCUS
               </Text>
             </TouchableOpacity>
           </View>
@@ -276,10 +276,8 @@ const pickerStyles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#2A2A2A',
-    zIndex: 0,
   },
   scrollView: {
-    zIndex: 1,
   },
   item: {
     height: ITEM_HEIGHT,
@@ -310,7 +308,6 @@ const pickerStyles = StyleSheet.create({
     borderColor: '#4A90D9',
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 10,
   },
   editInput: {
     color: '#FFFFFF',
