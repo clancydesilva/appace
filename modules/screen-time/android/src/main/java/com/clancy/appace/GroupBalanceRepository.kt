@@ -61,6 +61,26 @@ class GroupBalanceRepository(private val context: Context) {
      */
     suspend fun tick() = withContext(Dispatchers.IO) {
         mutex.withLock {
+            // Expire any focus sessions whose timer has elapsed before processing accruals.
+            val nowMs = System.currentTimeMillis()
+            val focused = dao.getFocusedGroups()
+            for (fg in focused) {
+                if (nowMs >= fg.focusEndTimeMs) {
+                    dao.updateGroup(
+                        fg.copy(
+                            balanceSeconds = fg.focusSavedBalance,
+                            focusSavedBalance = 0,
+                            focusEndTimeMs = 0
+                        )
+                    )
+                    TelemetryLogger.log(
+                        context,
+                        "FOCUS",
+                        "Group '${fg.name}' focus expired during tick. Restored ${fg.focusSavedBalance}s"
+                    )
+                }
+            }
+
             val now = now()
             val todayStr = now.toLocalDate().toString()
             val currentHour = now.hour
@@ -299,5 +319,94 @@ class GroupBalanceRepository(private val context: Context) {
      */
     suspend fun getAllGroups(): List<AppGroupEntity> = withContext(Dispatchers.IO) {
         mutex.withLock { dao.getAllGroups() }
+    }
+
+    // --- Focus mode ---
+
+    /**
+     * Activates focus mode for [groupId].
+     *
+     * Stashes the current [AppGroupEntity.balanceSeconds] into [AppGroupEntity.focusSavedBalance],
+     * zeros [balanceSeconds], and records the expiry time. The existing [AppWatcherService]
+     * blocking logic sees balance == 0 and blocks tracked apps automatically.
+     *
+     * No-op if the group doesn't exist or is already in focus.
+     *
+     * @param groupId     The group to put into focus mode.
+     * @param durationMs  How long focus should last, in milliseconds.
+     */
+    suspend fun startFocus(groupId: Int, durationMs: Long) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val g = dao.getGroupById(groupId) ?: return@withLock
+            if (g.focusEndTimeMs > 0) return@withLock  // already focused
+            dao.updateGroup(
+                g.copy(
+                    focusSavedBalance = g.balanceSeconds,
+                    balanceSeconds = 0,
+                    focusEndTimeMs = System.currentTimeMillis() + durationMs
+                )
+            )
+            TelemetryLogger.log(
+                context,
+                "FOCUS",
+                "Group '${g.name}' focus started. Saved ${g.balanceSeconds}s, expires in ${durationMs / 1000}s"
+            )
+        }
+    }
+
+    /**
+     * Ends focus mode for [groupId], restoring the saved balance.
+     *
+     * The restored balance is [focusSavedBalance] (which may include accruals granted during
+     * focus that were redirected there). Idempotent — safe to call on a group not in focus.
+     *
+     * @param groupId  The group to release from focus mode.
+     */
+    suspend fun endFocus(groupId: Int) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val g = dao.getGroupById(groupId) ?: return@withLock
+            if (g.focusEndTimeMs == 0L) return@withLock  // not in focus
+            dao.updateGroup(
+                g.copy(
+                    balanceSeconds = g.focusSavedBalance,
+                    focusSavedBalance = 0,
+                    focusEndTimeMs = 0
+                )
+            )
+            TelemetryLogger.log(
+                context,
+                "FOCUS",
+                "Group '${g.name}' focus ended. Restored ${g.focusSavedBalance}s"
+            )
+        }
+    }
+
+    /**
+     * Checks all groups for expired focus sessions and auto-restores their balances.
+     *
+     * A session is expired when [focusEndTimeMs] > 0 and [System.currentTimeMillis] >= [focusEndTimeMs].
+     * Called from the JS bridge timer and from [tick] to ensure timely cleanup.
+     */
+    suspend fun expireFocusSessions() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val now = System.currentTimeMillis()
+            val focused = dao.getFocusedGroups()
+            for (g in focused) {
+                if (now >= g.focusEndTimeMs) {
+                    dao.updateGroup(
+                        g.copy(
+                            balanceSeconds = g.focusSavedBalance,
+                            focusSavedBalance = 0,
+                            focusEndTimeMs = 0
+                        )
+                    )
+                    TelemetryLogger.log(
+                        context,
+                        "FOCUS",
+                        "Group '${g.name}' focus expired naturally. Restored ${g.focusSavedBalance}s"
+                    )
+                }
+            }
+        }
     }
 }
