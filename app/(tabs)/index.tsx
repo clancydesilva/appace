@@ -200,6 +200,11 @@ export default function HomeScreen() {
 
       <FocusExitCountdownModal
         visible={exitCountdownVisible}
+        targetName={
+          exitTarget === 'all'
+            ? 'All App Groups'
+            : store.appGroups.find((g) => g.id === exitTarget)?.name || 'App Group'
+        }
         onComplete={handleExitCountdownComplete}
         onCancel={handleExitCountdownCancel}
       />
@@ -240,7 +245,7 @@ export default function HomeScreen() {
                 ]}
               >
                 {anyFocused
-                  ? `⏹ END ALL${focusAllRemainingSeconds > 0 ? ` · ${formatCompact(focusAllRemainingSeconds)}` : ''}`
+                  ? `⏹ END ALL FOCUS${focusAllRemainingSeconds > 0 ? ` · ${formatCompact(focusAllRemainingSeconds)}` : ''}`
                   : '⏱ FOCUS ALL'}
               </Text>
             </TouchableOpacity>

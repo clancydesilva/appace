@@ -3,6 +3,7 @@ import {
   View,
   StyleSheet,
   Modal,
+  TouchableOpacity,
   AppState,
   AppStateStatus,
   Animated,
@@ -11,57 +12,45 @@ import {
 import { Text } from '../Text';
 
 const COUNTDOWN_SECONDS = 30;
-const CIRCLE_SIZE = 200;
-const STROKE_WIDTH = 6;
-const RADIUS = (CIRCLE_SIZE - STROKE_WIDTH) / 2;
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+const CIRCLE_SIZE = 160;
+const STROKE_WIDTH = 5;
 
 interface Props {
   visible: boolean;
+  targetName?: string;
   /** Called when the countdown finishes (user stayed 30s). */
   onComplete: () => void;
-  /** Called when the user leaves the app during countdown. */
+  /** Called when the user cancels or leaves the app during countdown. */
   onCancel: () => void;
 }
 
-export function FocusExitCountdownModal({ visible, onComplete, onCancel }: Props) {
+export function FocusExitCountdownModal({
+  visible,
+  targetName = 'App Group',
+  onComplete,
+  onCancel,
+}: Props) {
+  // Phase 1: 'confirm' (Are you sure?), Phase 2: 'counting' (30s timer)
+  const [phase, setPhase] = useState<'confirm' | 'counting'>('confirm');
   const [secondsLeft, setSecondsLeft] = useState(COUNTDOWN_SECONDS);
   const progressAnim = useRef(new Animated.Value(0)).current;
+  const pulseAnim = useRef(new Animated.Value(1)).current;
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const appStateRef = useRef(AppState.currentState);
 
-  // Reset state when modal opens
+  // Reset to 'confirm' phase whenever modal becomes visible
   useEffect(() => {
     if (visible) {
+      setPhase('confirm');
       setSecondsLeft(COUNTDOWN_SECONDS);
       progressAnim.setValue(0);
-
-      // Start animated progress ring
-      Animated.timing(progressAnim, {
-        toValue: 1,
-        duration: COUNTDOWN_SECONDS * 1000,
-        easing: Easing.linear,
-        useNativeDriver: false,
-      }).start();
-
-      // Start countdown ticker
-      let remaining = COUNTDOWN_SECONDS;
-      timerRef.current = setInterval(() => {
-        remaining -= 1;
-        setSecondsLeft(remaining);
-        if (remaining <= 0) {
-          if (timerRef.current) clearInterval(timerRef.current);
-          timerRef.current = null;
-          onComplete();
-        }
-      }, 1000);
     } else {
-      // Clean up when modal closes
       if (timerRef.current) {
         clearInterval(timerRef.current);
         timerRef.current = null;
       }
       progressAnim.stopAnimation();
+      pulseAnim.stopAnimation();
     }
 
     return () => {
@@ -72,21 +61,66 @@ export function FocusExitCountdownModal({ visible, onComplete, onCancel }: Props
     };
   }, [visible]);
 
-  // Monitor AppState: if user leaves app, cancel countdown
+  // Start 30s countdown upon confirmation
+  const handleStartCountdown = () => {
+    setPhase('counting');
+    setSecondsLeft(COUNTDOWN_SECONDS);
+    progressAnim.setValue(0);
+
+    // Linear progress animation
+    Animated.timing(progressAnim, {
+      toValue: 1,
+      duration: COUNTDOWN_SECONDS * 1000,
+      easing: Easing.linear,
+      useNativeDriver: false,
+    }).start();
+
+    // Subtle pulsing animation for urgency
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1.05,
+          duration: 1000,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 1000,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
+    ).start();
+
+    let remaining = COUNTDOWN_SECONDS;
+    timerRef.current = setInterval(() => {
+      remaining -= 1;
+      setSecondsLeft(remaining);
+      if (remaining <= 0) {
+        if (timerRef.current) clearInterval(timerRef.current);
+        timerRef.current = null;
+        onComplete();
+      }
+    }, 1000);
+  };
+
+  // Monitor AppState: if user leaves app during countdown, cancel & keep focus active
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || phase !== 'counting') return;
 
     const handleAppState = (nextState: AppStateStatus) => {
       if (
         appStateRef.current === 'active' &&
         (nextState === 'background' || nextState === 'inactive')
       ) {
-        // User left the app — cancel the countdown, focus stays active
+        // User left the app — cancel countdown, focus stays active
         if (timerRef.current) {
           clearInterval(timerRef.current);
           timerRef.current = null;
         }
         progressAnim.stopAnimation();
+        pulseAnim.stopAnimation();
         onCancel();
       }
       appStateRef.current = nextState;
@@ -94,75 +128,133 @@ export function FocusExitCountdownModal({ visible, onComplete, onCancel }: Props
 
     const sub = AppState.addEventListener('change', handleAppState);
     return () => sub.remove();
-  }, [visible, onCancel]);
+  }, [visible, phase, onCancel]);
 
-  // Animated stroke offset
-  const strokeDashoffset = progressAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [CIRCUMFERENCE, 0],
-  });
+  const isAllGroups = targetName.toLowerCase().includes('all');
 
   return (
     <Modal
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={() => {
-        // Pressing back = leaving = cancel
-        onCancel();
-      }}
+      onRequestClose={onCancel}
     >
       <View style={styles.overlay}>
-        <View style={styles.content}>
-          {/* Countdown ring */}
-          <View style={styles.ringContainer}>
-            {/* Background ring */}
-            <View style={styles.svgContainer}>
-              <View style={styles.ringBg} />
+        {phase === 'confirm' ? (
+          /* ============================================================ */
+          /* PHASE 1: CONFIRMATION PROMPT                                 */
+          /* ============================================================ */
+          <View style={styles.card}>
+            <View style={styles.warningBadge}>
+              <Text style={styles.warningBadgeText}>⚠️ UNLOCK CONFIRMATION</Text>
             </View>
 
-            {/* Animated progress ring using border trick */}
-            <Animated.View
-              style={[
-                styles.progressRing,
-                {
-                  borderColor: '#E74C3C',
-                  borderWidth: STROKE_WIDTH,
-                  opacity: progressAnim.interpolate({
-                    inputRange: [0, 0.01, 1],
-                    outputRange: [0.3, 1, 1],
-                  }),
-                },
-              ]}
-            />
+            <Text style={styles.title}>
+              {isAllGroups ? 'END ALL FOCUS?' : 'END FOCUS SESSION?'}
+            </Text>
 
-            {/* Center countdown number */}
-            <View style={styles.centerText}>
-              <Text style={styles.countdownNumber}>{secondsLeft}</Text>
-              <Text style={styles.countdownUnit}>SEC</Text>
+            <View style={styles.targetPill}>
+              <Text style={styles.targetPillText}>{targetName.toUpperCase()}</Text>
+            </View>
+
+            <Text style={styles.confirmDescription}>
+              Are you sure you want to end focus?{'\n\n'}
+              To prevent impulsive unlocks, you must complete a{' '}
+              <Text style={styles.boldRed}>30-second waiting period</Text> without
+              leaving the app.{'\n\n'}
+              {isAllGroups
+                ? 'All app groups will be unlocked once complete.'
+                : `Only "${targetName}" will be unlocked. Other groups stay focused.`}
+            </Text>
+
+            <View style={styles.buttonsColumn}>
+              <TouchableOpacity
+                style={styles.primaryStayButton}
+                onPress={onCancel}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.primaryStayButtonText}>STAY FOCUSED</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.dangerProceedButton}
+                onPress={handleStartCountdown}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.dangerProceedButtonText}>
+                  YES, START 30s COUNTDOWN
+                </Text>
+              </TouchableOpacity>
             </View>
           </View>
+        ) : (
+          /* ============================================================ */
+          /* PHASE 2: 30-SECOND COUNTDOWN                                 */
+          /* ============================================================ */
+          <View style={styles.card}>
+            {/* Animated Ring Indicator */}
+            <View style={styles.ringContainer}>
+              <View style={styles.ringBg} />
 
-          {/* Message */}
-          <Text style={styles.title}>STAY FOCUSED</Text>
-          <Text style={styles.subtitle}>
-            Wait {COUNTDOWN_SECONDS} seconds to end focus.{'\n'}
-            Leave the app to keep focus active.
-          </Text>
+              <Animated.View
+                style={[
+                  styles.progressRing,
+                  {
+                    borderColor: '#E74C3C',
+                    borderWidth: STROKE_WIDTH,
+                    transform: [{ scale: pulseAnim }],
+                  },
+                ]}
+              />
 
-          {/* Pulsing dot indicator */}
-          <Animated.View
-            style={[
-              styles.pulsingDot,
-              {
-                opacity: progressAnim.interpolate({
-                  inputRange: [0, 0.5, 1],
-                  outputRange: [1, 0.3, 1],
-                }),
-              },
-            ]}
-          />
-        </View>
+              <View style={styles.centerText}>
+                <Text style={styles.countdownNumber}>{secondsLeft}</Text>
+                <Text style={styles.countdownUnit}>SECONDS</Text>
+              </View>
+            </View>
+
+            {/* Countdown Title & Explanations */}
+            <Text style={styles.title}>UNLOCKING IN PROGRESS</Text>
+            <Text style={styles.subtitle}>
+              Wait {secondsLeft}s to end focus for{' '}
+              <Text style={styles.boldWhite}>{targetName}</Text>.
+            </Text>
+
+            {/* Visual Linear Progress Bar */}
+            <View style={styles.linearBarBg}>
+              <Animated.View
+                style={[
+                  styles.linearBarFill,
+                  {
+                    width: progressAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ['0%', '100%'],
+                    }),
+                  },
+                ]}
+              />
+            </View>
+
+            {/* Friction Warning Banner */}
+            <View style={styles.warningNote}>
+              <Text style={styles.warningNoteText}>
+                ⚠️ DO NOT LEAVE THE APP{'\n'}
+                Leaving or switching apps will cancel the timer and keep focus active.
+              </Text>
+            </View>
+
+            {/* Cancel / Keep Focus Button */}
+            <TouchableOpacity
+              style={styles.secondaryCancelButton}
+              onPress={onCancel}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.secondaryCancelButtonText}>
+                CANCEL & STAY FOCUSED
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
     </Modal>
   );
@@ -171,29 +263,115 @@ export function FocusExitCountdownModal({ visible, onComplete, onCancel }: Props
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(13, 13, 13, 0.95)',
+    backgroundColor: 'rgba(0, 0, 0, 0.88)',
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 32,
+    paddingHorizontal: 24,
   },
-  content: {
-    alignItems: 'center',
+  card: {
     width: '100%',
+    maxWidth: 360,
+    backgroundColor: '#141414',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#262626',
+    padding: 24,
+    alignItems: 'center',
   },
+  warningBadge: {
+    backgroundColor: 'rgba(231, 76, 60, 0.15)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    marginBottom: 12,
+  },
+  warningBadgeText: {
+    color: '#E74C3C',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  title: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '900',
+    letterSpacing: 2,
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  targetPill: {
+    backgroundColor: '#1E1E1E',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#333333',
+    marginBottom: 14,
+  },
+  targetPillText: {
+    color: '#CCCCCC',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  confirmDescription: {
+    color: '#888888',
+    fontSize: 13,
+    lineHeight: 20,
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  boldRed: {
+    color: '#E74C3C',
+    fontWeight: '700',
+  },
+  boldWhite: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  buttonsColumn: {
+    width: '100%',
+    gap: 10,
+  },
+  primaryStayButton: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    paddingVertical: 14,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryStayButtonText: {
+    color: '#000000',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  dangerProceedButton: {
+    width: '100%',
+    backgroundColor: '#1A1111',
+    borderWidth: 1,
+    borderColor: '#5A2020',
+    paddingVertical: 14,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dangerProceedButtonText: {
+    color: '#E74C3C',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+
+  /* Phase 2: Counting styles */
   ringContainer: {
     width: CIRCLE_SIZE,
     height: CIRCLE_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 40,
+    marginVertical: 16,
     position: 'relative',
-  },
-  svgContainer: {
-    position: 'absolute',
-    width: CIRCLE_SIZE,
-    height: CIRCLE_SIZE,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   ringBg: {
     width: CIRCLE_SIZE,
@@ -201,50 +379,78 @@ const styles = StyleSheet.create({
     borderRadius: CIRCLE_SIZE / 2,
     borderWidth: STROKE_WIDTH,
     borderColor: '#1E1E1E',
+    position: 'absolute',
   },
   progressRing: {
-    position: 'absolute',
     width: CIRCLE_SIZE,
     height: CIRCLE_SIZE,
     borderRadius: CIRCLE_SIZE / 2,
+    position: 'absolute',
   },
   centerText: {
-    position: 'absolute',
     alignItems: 'center',
     justifyContent: 'center',
   },
   countdownNumber: {
     color: '#FFFFFF',
-    fontSize: 56,
+    fontSize: 48,
     fontWeight: '200',
     fontVariant: ['tabular-nums'],
-    letterSpacing: -2,
+    letterSpacing: -1,
   },
   countdownUnit: {
     color: '#555555',
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '800',
     letterSpacing: 2,
-    marginTop: -4,
-  },
-  title: {
-    color: '#E74C3C',
-    fontSize: 16,
-    fontWeight: '900',
-    letterSpacing: 3,
-    marginBottom: 12,
+    marginTop: -2,
   },
   subtitle: {
-    color: '#666666',
-    fontSize: 13,
-    lineHeight: 20,
+    color: '#777777',
+    fontSize: 12,
     textAlign: 'center',
-    marginBottom: 32,
+    marginTop: 4,
+    marginBottom: 18,
+    lineHeight: 18,
   },
-  pulsingDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+  linearBarBg: {
+    width: '100%',
+    height: 4,
+    backgroundColor: '#1E1E1E',
+    borderRadius: 2,
+    overflow: 'hidden',
+    marginBottom: 16,
+  },
+  linearBarFill: {
+    height: '100%',
     backgroundColor: '#E74C3C',
+    borderRadius: 2,
+  },
+  warningNote: {
+    backgroundColor: 'rgba(231, 76, 60, 0.1)',
+    borderRadius: 8,
+    padding: 10,
+    width: '100%',
+    marginBottom: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(231, 76, 60, 0.25)',
+  },
+  warningNoteText: {
+    color: '#E74C3C',
+    fontSize: 11,
+    lineHeight: 16,
+    textAlign: 'center',
+    fontWeight: '600',
+  },
+  secondaryCancelButton: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+  secondaryCancelButtonText: {
+    color: '#666666',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
   },
 });
