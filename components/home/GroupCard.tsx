@@ -10,9 +10,12 @@ interface Props {
   installedApps: InstalledApp[];
   onTopUp: (groupId: number, seconds: number) => Promise<void>;
   onPress?: () => void;
+  isFocused: boolean;
+  focusRemainingSeconds: number;
+  onFocusPress: () => void;
 }
 
-export function GroupCard({ group, installedApps, onTopUp, onPress }: Props) {
+export function GroupCard({ group, installedApps, onTopUp, onPress, isFocused, focusRemainingSeconds, onFocusPress }: Props) {
   const [topUpLoading, setTopUpLoading] = useState<number | null>(null);
 
   // App names lookup
@@ -143,8 +146,40 @@ export function GroupCard({ group, installedApps, onTopUp, onPress }: Props) {
           )}
         </View>
       )}
+
+      {/* Focus Mode Button */}
+      <TouchableOpacity
+        style={[
+          styles.focusButton,
+          isFocused && styles.focusButtonActive,
+        ]}
+        onPress={onFocusPress}
+        activeOpacity={0.8}
+      >
+        <Text
+          style={[
+            styles.focusButtonText,
+            isFocused && styles.focusButtonTextActive,
+          ]}
+        >
+          {isFocused
+            ? `⏹ END FOCUS · ${formatFocusRemaining(focusRemainingSeconds)}`
+            : '⏱ FOCUS NOW'}
+        </Text>
+      </TouchableOpacity>
     </TouchableOpacity>
   );
+}
+
+function formatFocusRemaining(totalSeconds: number): string {
+  if (totalSeconds <= 0) return '0:00';
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 const styles = StyleSheet.create({
@@ -295,5 +330,28 @@ const styles = StyleSheet.create({
   chipTextDisabled: {
     color: '#555555',
   },
+  focusButton: {
+    marginTop: 14,
+    paddingVertical: 12,
+    borderRadius: 10,
+    backgroundColor: '#1C1C1C',
+    borderWidth: 1,
+    borderColor: '#2A2A2A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  focusButtonActive: {
+    backgroundColor: '#E74C3C',
+    borderColor: '#C0392B',
+  },
+  focusButtonText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  focusButtonTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+  },
 });
-
