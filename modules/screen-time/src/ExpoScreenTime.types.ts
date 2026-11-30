@@ -66,6 +66,8 @@ export interface AppGroup {
   emergencyBudgetSeconds: number;
   emergencyUsedSeconds: number;
   emergencyRemainingSeconds: number;
+  focusSavedBalance: number;        // stashed balance during focus (0 = not in focus)
+  focusEndTimeMs: number;           // Unix epoch ms when focus expires (0 = not in focus)
   packages: string[];             // packageNames of all member apps
 }
 

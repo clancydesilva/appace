@@ -368,6 +368,8 @@ class ExpoScreenTimeModule : Module() {
                             "emergencyBudgetSeconds"    to g.emergencyBudgetSeconds,
                             "emergencyUsedSeconds"      to g.emergencyUsedSeconds,
                             "emergencyRemainingSeconds" to maxOf(0L, g.emergencyBudgetSeconds - g.emergencyUsedSeconds),
+                            "focusSavedBalance"         to g.focusSavedBalance,
+                            "focusEndTimeMs"            to g.focusEndTimeMs,
                             "packages"                  to members
                         )
                     }
@@ -503,6 +505,41 @@ class ExpoScreenTimeModule : Module() {
                     // execution — safe against concurrent deductions from runTrackingLoop.
                     val granted = groupRepo.applyEmergencyTopUp(groupId, requestedSeconds.toLong())
                     promise.resolve(granted.toInt())
+                } catch (e: Exception) {
+                    promise.reject("ERR_DB", e.message, e)
+                }
+            }
+        }
+
+        // --- Focus mode bridge functions ---
+
+        AsyncFunction("startFocus") { groupId: Int, durationSeconds: Int, promise: Promise ->
+            scope.launch {
+                try {
+                    groupRepo.startFocus(groupId, durationSeconds * 1000L)
+                    promise.resolve(null)
+                } catch (e: Exception) {
+                    promise.reject("ERR_DB", e.message, e)
+                }
+            }
+        }
+
+        AsyncFunction("endFocus") { groupId: Int, promise: Promise ->
+            scope.launch {
+                try {
+                    groupRepo.endFocus(groupId)
+                    promise.resolve(null)
+                } catch (e: Exception) {
+                    promise.reject("ERR_DB", e.message, e)
+                }
+            }
+        }
+
+        AsyncFunction("expireFocusSessions") { promise: Promise ->
+            scope.launch {
+                try {
+                    groupRepo.expireFocusSessions()
+                    promise.resolve(null)
                 } catch (e: Exception) {
                     promise.reject("ERR_DB", e.message, e)
                 }

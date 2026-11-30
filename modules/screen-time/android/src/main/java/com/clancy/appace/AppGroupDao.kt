@@ -81,4 +81,10 @@ interface AppGroupDao {
     /** Removes all membership rows for [groupId] without deleting the group itself. */
     @Query("DELETE FROM app_group_members WHERE groupId = :groupId")
     fun clearMembersForGroup(groupId: Int)
+
+    // --- Focus mode queries ---
+
+    /** Returns all groups that have an active focus session (focusEndTimeMs > 0). */
+    @Query("SELECT * FROM app_groups WHERE focusEndTimeMs > 0")
+    fun getFocusedGroups(): List<AppGroupEntity>
 }

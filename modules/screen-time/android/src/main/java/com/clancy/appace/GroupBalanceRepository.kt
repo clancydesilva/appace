@@ -61,6 +61,26 @@ class GroupBalanceRepository(private val context: Context) {
      */
     suspend fun tick() = withContext(Dispatchers.IO) {
         mutex.withLock {
+            // Expire any focus sessions whose timer has elapsed before processing accruals.
+            val nowMs = System.currentTimeMillis()
+            val focused = dao.getFocusedGroups()
+            for (fg in focused) {
+                if (nowMs >= fg.focusEndTimeMs) {
+                    dao.updateGroup(
+                        fg.copy(
+                            balanceSeconds = fg.focusSavedBalance,
+                            focusSavedBalance = 0,
+                            focusEndTimeMs = 0
+                        )
+                    )
+                    TelemetryLogger.log(
+                        context,
+                        "FOCUS",
+                        "Group '${fg.name}' focus expired during tick. Restored ${fg.focusSavedBalance}s"
+                    )
+                }
+            }
+
             val now = now()
             val todayStr = now.toLocalDate().toString()
             val currentHour = now.hour
@@ -83,12 +103,17 @@ class GroupBalanceRepository(private val context: Context) {
         // Step 1: midnight reset — new calendar day wipes balance and reset flags.
         if (todayStr != g.lastResetDate) {
             g = g.copy(
-                balanceSeconds = 0,
+                balanceSeconds = if (g.focusEndTimeMs > 0) 0 else 0,  // keep 0 during focus too
+                focusSavedBalance = if (g.focusEndTimeMs > 0) 0 else 0,  // reset saved balance too
                 lastResetDate = todayStr,
                 windowOpenGrantedToday = false,
                 lastAccrualHour = -1,
                 compoundingStreak = 0
             )
+            // If focus was active at midnight, end it — new day, clean slate.
+            if (g.focusEndTimeMs > 0) {
+                g = g.copy(focusEndTimeMs = 0, focusSavedBalance = 0)
+            }
             dao.updateGroup(g)
         }
 
@@ -96,28 +121,41 @@ class GroupBalanceRepository(private val context: Context) {
         val inWindow = currentHour >= g.windowStartHour && currentHour < g.windowEndHour
         if (!inWindow) return
 
+        // Determine if focus is active — accruals are redirected to focusSavedBalance.
+        val isFocused = g.focusEndTimeMs > 0
+
         // Step 3: opening balance — granted once when the window first opens each day.
         if (!g.windowOpenGrantedToday) {
-            g = g.copy(
-                balanceSeconds = g.balanceSeconds + g.openingBalanceSeconds,
-                windowOpenGrantedToday = true,
-                // Prime lastAccrualHour so the catch-up loop starts at windowStartHour,
-                // matching the single-group BalanceRepository.tick() convention.
-                lastAccrualHour = g.windowStartHour - 1,
-                emergencyUsedSeconds = 0,
-                compoundingStreak = 0
-            )
+            g = if (isFocused) {
+                // Focus active: redirect opening grant to saved balance
+                g.copy(
+                    focusSavedBalance = g.focusSavedBalance + g.openingBalanceSeconds,
+                    windowOpenGrantedToday = true,
+                    lastAccrualHour = g.windowStartHour - 1,
+                    emergencyUsedSeconds = 0,
+                    compoundingStreak = 0
+                )
+            } else {
+                g.copy(
+                    balanceSeconds = g.balanceSeconds + g.openingBalanceSeconds,
+                    windowOpenGrantedToday = true,
+                    lastAccrualHour = g.windowStartHour - 1,
+                    emergencyUsedSeconds = 0,
+                    compoundingStreak = 0
+                )
+            }
             dao.updateGroup(g)
             TelemetryLogger.log(
                 context,
                 "TICK",
-                "Group '${g.name}' opening grant: ${g.openingBalanceSeconds / 60}m, emergency pool & streak reset. Balance: ${g.balanceSeconds}s"
+                "Group '${g.name}' opening grant: ${g.openingBalanceSeconds / 60}m${if (isFocused) " (→ saved balance, focus active)" else ""}. Balance: ${g.balanceSeconds}s, Saved: ${g.focusSavedBalance}s"
             )
         }
 
         // Step 4: hourly accrual catch-up — loop over every hour we may have missed.
         if (currentHour > g.lastAccrualHour) {
             var updatedBalance = g.balanceSeconds
+            var updatedSaved = g.focusSavedBalance
             var updatedStreak = g.compoundingStreak
             var accrualsCount = 0
 
@@ -128,7 +166,11 @@ class GroupBalanceRepository(private val context: Context) {
 
                 val (accrualSeconds, nextStreak) = computeAccrual(g, hoursSinceStart, updatedStreak)
                 if (accrualSeconds > 0) {
-                    updatedBalance += accrualSeconds
+                    if (isFocused) {
+                        updatedSaved += accrualSeconds  // redirect to saved balance during focus
+                    } else {
+                        updatedBalance += accrualSeconds
+                    }
                     updatedStreak = nextStreak
                     accrualsCount++
                 }
@@ -138,6 +180,7 @@ class GroupBalanceRepository(private val context: Context) {
             if (targetLastAccrual > g.lastAccrualHour) {
                 g = g.copy(
                     balanceSeconds = updatedBalance,
+                    focusSavedBalance = updatedSaved,
                     compoundingStreak = updatedStreak,
                     lastAccrualHour = targetLastAccrual
                 )
@@ -146,7 +189,7 @@ class GroupBalanceRepository(private val context: Context) {
                     TelemetryLogger.log(
                         context,
                         "TICK",
-                        "Group '${g.name}' accrual (${accrualsCount}x, streak=$updatedStreak). Balance: ${g.balanceSeconds}s"
+                        "Group '${g.name}' accrual (${accrualsCount}x, streak=$updatedStreak)${if (isFocused) " (→ saved)" else ""}. Balance: ${g.balanceSeconds}s, Saved: ${g.focusSavedBalance}s"
                     )
                 }
             }
@@ -276,5 +319,94 @@ class GroupBalanceRepository(private val context: Context) {
      */
     suspend fun getAllGroups(): List<AppGroupEntity> = withContext(Dispatchers.IO) {
         mutex.withLock { dao.getAllGroups() }
+    }
+
+    // --- Focus mode ---
+
+    /**
+     * Activates focus mode for [groupId].
+     *
+     * Stashes the current [AppGroupEntity.balanceSeconds] into [AppGroupEntity.focusSavedBalance],
+     * zeros [balanceSeconds], and records the expiry time. The existing [AppWatcherService]
+     * blocking logic sees balance == 0 and blocks tracked apps automatically.
+     *
+     * No-op if the group doesn't exist or is already in focus.
+     *
+     * @param groupId     The group to put into focus mode.
+     * @param durationMs  How long focus should last, in milliseconds.
+     */
+    suspend fun startFocus(groupId: Int, durationMs: Long) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val g = dao.getGroupById(groupId) ?: return@withLock
+            if (g.focusEndTimeMs > 0) return@withLock  // already focused
+            dao.updateGroup(
+                g.copy(
+                    focusSavedBalance = g.balanceSeconds,
+                    balanceSeconds = 0,
+                    focusEndTimeMs = System.currentTimeMillis() + durationMs
+                )
+            )
+            TelemetryLogger.log(
+                context,
+                "FOCUS",
+                "Group '${g.name}' focus started. Saved ${g.balanceSeconds}s, expires in ${durationMs / 1000}s"
+            )
+        }
+    }
+
+    /**
+     * Ends focus mode for [groupId], restoring the saved balance.
+     *
+     * The restored balance is [focusSavedBalance] (which may include accruals granted during
+     * focus that were redirected there). Idempotent — safe to call on a group not in focus.
+     *
+     * @param groupId  The group to release from focus mode.
+     */
+    suspend fun endFocus(groupId: Int) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val g = dao.getGroupById(groupId) ?: return@withLock
+            if (g.focusEndTimeMs == 0L) return@withLock  // not in focus
+            dao.updateGroup(
+                g.copy(
+                    balanceSeconds = g.focusSavedBalance,
+                    focusSavedBalance = 0,
+                    focusEndTimeMs = 0
+                )
+            )
+            TelemetryLogger.log(
+                context,
+                "FOCUS",
+                "Group '${g.name}' focus ended. Restored ${g.focusSavedBalance}s"
+            )
+        }
+    }
+
+    /**
+     * Checks all groups for expired focus sessions and auto-restores their balances.
+     *
+     * A session is expired when [focusEndTimeMs] > 0 and [System.currentTimeMillis] >= [focusEndTimeMs].
+     * Called from the JS bridge timer and from [tick] to ensure timely cleanup.
+     */
+    suspend fun expireFocusSessions() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val now = System.currentTimeMillis()
+            val focused = dao.getFocusedGroups()
+            for (g in focused) {
+                if (now >= g.focusEndTimeMs) {
+                    dao.updateGroup(
+                        g.copy(
+                            balanceSeconds = g.focusSavedBalance,
+                            focusSavedBalance = 0,
+                            focusEndTimeMs = 0
+                        )
+                    )
+                    TelemetryLogger.log(
+                        context,
+                        "FOCUS",
+                        "Group '${g.name}' focus expired naturally. Restored ${g.focusSavedBalance}s"
+                    )
+                }
+            }
+        }
     }
 }

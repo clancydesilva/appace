@@ -53,6 +53,11 @@ interface TimerStore {
   addAppToGroup: (packageName: string, groupId: number) => Promise<void>;
   removeAppFromGroup: (packageName: string) => Promise<void>;
   applyEmergencyTopUp: (groupId: number, seconds: number) => Promise<number>;
+  startFocus: (groupId: number, durationSeconds: number) => Promise<void>;
+  endFocus: (groupId: number) => Promise<void>;
+  startFocusAll: (durationSeconds: number) => Promise<void>;
+  endFocusAll: () => Promise<void>;
+  expireFocusSessions: () => Promise<void>;
 }
 
 export const useTimerStore = create<TimerStore>((set, get) => ({
@@ -177,5 +182,35 @@ export const useTimerStore = create<TimerStore>((set, get) => ({
     const granted = await ScreenTime.applyEmergencyTopUp(groupId, seconds);
     await get().fetchAppGroups();
     return granted;
+  },
+  startFocus: async (groupId: number, durationSeconds: number): Promise<void> => {
+    await ScreenTime.startFocus(groupId, durationSeconds);
+    await get().fetchAppGroups();
+  },
+  endFocus: async (groupId: number): Promise<void> => {
+    await ScreenTime.endFocus(groupId);
+    await get().fetchAppGroups();
+  },
+  startFocusAll: async (durationSeconds: number): Promise<void> => {
+    const groups = get().appGroups;
+    for (const group of groups) {
+      if (group.focusEndTimeMs === 0) {
+        await ScreenTime.startFocus(group.id, durationSeconds);
+      }
+    }
+    await get().fetchAppGroups();
+  },
+  endFocusAll: async (): Promise<void> => {
+    const groups = get().appGroups;
+    for (const group of groups) {
+      if (group.focusEndTimeMs > 0) {
+        await ScreenTime.endFocus(group.id);
+      }
+    }
+    await get().fetchAppGroups();
+  },
+  expireFocusSessions: async (): Promise<void> => {
+    await ScreenTime.expireFocusSessions();
+    await get().fetchAppGroups();
   },
 }));

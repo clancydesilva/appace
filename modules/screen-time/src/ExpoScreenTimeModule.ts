@@ -34,6 +34,9 @@ declare class ExpoScreenTimeModule extends NativeModule {
   addAppToGroup(packageName: string, groupId: number): Promise<void>;
   removeAppFromGroup(packageName: string): Promise<void>;
   applyEmergencyTopUp(groupId: number, requestedSeconds: number): Promise<number>;
+  startFocus(groupId: number, durationSeconds: number): Promise<void>;
+  endFocus(groupId: number): Promise<void>;
+  expireFocusSessions(): Promise<void>;
   isDebug: boolean;
 }
 

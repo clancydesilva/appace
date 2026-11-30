@@ -47,5 +47,13 @@ data class AppGroupEntity(
 
     // Emergency reserve pool
     val emergencyBudgetSeconds: Long = 0,    // configured cap (0 = disabled)
-    val emergencyUsedSeconds: Long = 0       // monotonically increasing draw counter
+    val emergencyUsedSeconds: Long = 0,      // monotonically increasing draw counter
+
+    // Focus mode: balance is stashed here when focus is active, balanceSeconds set to 0.
+    // 0 = not in focus. When > 0, balanceSeconds has been zeroed for blocking.
+    val focusSavedBalance: Long = 0,
+
+    // Focus mode: Unix epoch millis when focus should auto-expire.
+    // 0 = no active focus. Checked by tick() and JS bridge.
+    val focusEndTimeMs: Long = 0
 )
