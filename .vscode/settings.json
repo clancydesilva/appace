@@ -3,5 +3,7 @@
   "markdown.validate.fileLinks.enabled": "off",
   "markdown.validate.fragmentLinks.enabled": "off",
   "markdown.validate.referenceLinks.enabled": "off",
-  "markdown.validate.ignoredLinks": ["*"]
+  "markdown.validate.ignoredLinks": ["*"],
+  "gradle.autoDetect": "off",
+  "gradle.nestedProjects": false
 }
